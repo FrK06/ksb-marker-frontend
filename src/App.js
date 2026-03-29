@@ -1,147 +1,640 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import { auth } from "./firebase";
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 
 const API_URL = "https://kb-chatbot-api-937599122816.europe-west2.run.app";
 
-const GRADE_COLORS = {
-  MERIT: { bg: "#3b82f6", light: "#eff6ff", border: "#bfdbfe" },
-  PASS: { bg: "#10b981", light: "#f0fdf4", border: "#bbf7d0" },
-  REFERRAL: { bg: "#ef4444", light: "#fef2f2", border: "#fecaca" },
+// ─── Design Tokens ───────────────────────────────────────────────────────────
+const T = {
+  bg:          "#0d0f12",
+  surface:     "#13171e",
+  surface2:    "#1a1f28",
+  border:      "#242a35",
+  border2:     "#2e3645",
+  accent:      "#3b82f6",
+  accentDim:   "#1e3a5f",
+  text:        "#e8eaf0",
+  textMid:     "#8892a4",
+  textDim:     "#4f5a6e",
+  merit:       "#3b82f6",
+  meritBg:     "#0f2342",
+  meritBdr:    "#1e3a5f",
+  pass:        "#10b981",
+  passBg:      "#052e1c",
+  passBdr:     "#0a4a2e",
+  referral:    "#ef4444",
+  referralBg:  "#2d0d0d",
+  referralBdr: "#4a1515",
 };
 
-function GradeBadge({ grade }) {
-  const c = GRADE_COLORS[grade] || { bg: "#6b7280", light: "#f9fafb", border: "#e5e7eb" };
-  return (
-    <span style={{ background: c.bg, color: "#fff", padding: "3px 12px", borderRadius: 20, fontSize: 13, fontWeight: 700 }}>
-      {grade}
-    </span>
-  );
-}
+const GRADE = {
+  MERIT:    { color: T.merit,    bg: T.meritBg,    border: T.meritBdr },
+  PASS:     { color: T.pass,     bg: T.passBg,     border: T.passBdr },
+  REFERRAL: { color: T.referral, bg: T.referralBg, border: T.referralBdr },
+};
 
-function StatCard({ label, value, color }) {
-  return (
-    <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, padding: "16px 20px", textAlign: "center", flex: 1 }}>
-      <div style={{ fontSize: 32, fontWeight: 700, color }}>{value}</div>
-      <div style={{ fontSize: 13, color: "#6b7280", marginTop: 4 }}>{label}</div>
-    </div>
-  );
-}
+const css = `
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
 
-function KSBCard({ result }) {
-  const [open, setOpen] = useState(false);
-  const c = GRADE_COLORS[result.grade] || GRADE_COLORS.REFERRAL;
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-  return (
-    <div style={{ border: `1px solid ${c.border}`, borderRadius: 12, background: c.light, marginBottom: 10, overflow: "hidden" }}>
-      <div
-        onClick={() => setOpen(o => !o)}
-        style={{ padding: "14px 16px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}
-      >
-        <div>
-          <span style={{ fontWeight: 700, color: "#111", marginRight: 8 }}>{result.ksb_code}</span>
-          <span style={{ color: "#374151", fontSize: 14 }}>{result.ksb_title}</span>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <GradeBadge grade={result.grade} />
-          <span style={{ color: "#9ca3af", fontSize: 18 }}>{open ? "▲" : "▼"}</span>
-        </div>
-      </div>
+  body {
+    background: ${T.bg};
+    color: ${T.text};
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
 
-      {open && (
-        <div style={{ padding: "0 16px 16px", borderTop: `1px solid ${c.border}` }}>
-          <p style={{ fontSize: 14, color: "#374151", marginTop: 12 }}>{result.rationale}</p>
+  ::selection { background: ${T.accentDim}; color: ${T.text}; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: ${T.bg}; }
+  ::-webkit-scrollbar-thumb { background: ${T.border2}; border-radius: 2px; }
 
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <span style={{ fontSize: 12, background: result.pass_criteria_met ? "#dcfce7" : "#fee2e2", color: result.pass_criteria_met ? "#166534" : "#991b1b", padding: "2px 8px", borderRadius: 12 }}>
-              Pass {result.pass_criteria_met ? "✓" : "✗"}
-            </span>
-            <span style={{ fontSize: 12, background: result.merit_criteria_met ? "#dcfce7" : "#fee2e2", color: result.merit_criteria_met ? "#166534" : "#991b1b", padding: "2px 8px", borderRadius: 12 }}>
-              Merit {result.merit_criteria_met ? "✓" : "✗"}
-            </span>
-            <span style={{ fontSize: 12, background: "#f3f4f6", color: "#374151", padding: "2px 8px", borderRadius: 12 }}>
-              Confidence: {result.confidence}
-            </span>
-          </div>
+  input, select, button { font-family: 'IBM Plex Sans', sans-serif; }
 
-          {result.strengths?.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#166534", marginBottom: 4 }}>✓ Strengths</div>
-              {result.strengths.map((s, i) => (
-                <div key={i} style={{ fontSize: 13, color: "#374151", marginBottom: 3 }}>• {s}</div>
-              ))}
-            </div>
-          )}
+  .mono { font-family: 'IBM Plex Mono', monospace; }
 
-          {result.improvements?.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#991b1b", marginBottom: 4 }}>↑ Areas for Development</div>
-              {result.improvements.map((s, i) => (
-                <div key={i} style={{ fontSize: 13, color: "#374151", marginBottom: 3 }}>• {s}</div>
-              ))}
-            </div>
-          )}
+  /* Login */
+  .login-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: ${T.bg};
+    background-image:
+      linear-gradient(rgba(59,130,246,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
 
-          {result.evidence?.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "#1e40af", marginBottom: 4 }}>Evidence Found</div>
-              {result.evidence.map((e, i) => (
-                <div key={i} style={{ fontSize: 12, color: "#374151", background: "#fff", border: "1px solid #e5e7eb", borderRadius: 6, padding: "6px 10px", marginBottom: 4, fontStyle: "italic" }}>"{e}"</div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+  .login-card {
+    width: 380px;
+    background: ${T.surface};
+    border: 1px solid ${T.border};
+    padding: 40px;
+    position: relative;
+  }
+
+  .login-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: ${T.accent};
+  }
+
+  .login-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: ${T.textMid};
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  .login-input {
+    width: 100%;
+    padding: 10px 12px;
+    background: ${T.bg};
+    border: 1px solid ${T.border2};
+    color: ${T.text};
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .login-input:focus { border-color: ${T.accent}; }
+
+  .login-btn {
+    width: 100%;
+    padding: 11px;
+    background: ${T.accent};
+    color: #fff;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: opacity 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .login-btn:hover:not(:disabled) { opacity: 0.88; }
+  .login-btn:disabled { opacity: 0.4; cursor: default; }
+
+  .login-error {
+    padding: 9px 12px;
+    background: ${T.referralBg};
+    border: 1px solid ${T.referralBdr};
+    color: #f87171;
+    font-size: 13px;
+    margin-bottom: 16px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  /* Header */
+  .header {
+    background: ${T.surface};
+    border-bottom: 1px solid ${T.border};
+    padding: 0 32px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .header-left { display: flex; align-items: center; gap: 12px; }
+
+  .header-logo {
+    width: 6px; height: 6px;
+    background: ${T.accent};
+    border-radius: 50%;
+    box-shadow: 0 0 8px ${T.accent};
+  }
+
+  .header-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: ${T.text};
+  }
+
+  .header-divider { width: 1px; height: 20px; background: ${T.border2}; }
+
+  .header-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: ${T.textDim};
+    letter-spacing: 0.04em;
+  }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+
+  .header-email {
+    font-size: 12px;
+    color: ${T.textMid};
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .signout-btn {
+    padding: 5px 12px;
+    background: transparent;
+    border: 1px solid ${T.border2};
+    color: ${T.textMid};
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .signout-btn:hover { border-color: ${T.accent}; color: ${T.accent}; }
+
+  /* Main layout */
+  .main { max-width: 860px; margin: 0 auto; padding: 40px 24px; }
+
+  /* Panel */
+  .panel { background: ${T.surface}; border: 1px solid ${T.border}; margin-bottom: 20px; }
+
+  .panel-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid ${T.border};
+  }
+
+  .panel-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: ${T.textMid};
+  }
+
+  .panel-body { padding: 20px; }
+
+  /* Form */
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: ${T.textMid};
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  .select-input {
+    width: 100%;
+    padding: 9px 12px;
+    background: ${T.bg};
+    border: 1px solid ${T.border2};
+    color: ${T.text};
+    font-size: 14px;
+    outline: none;
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%234f5a6e'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    transition: border-color 0.15s;
+  }
+
+  .select-input:focus { border-color: ${T.accent}; }
+
+  .dropzone {
+    border: 1px dashed ${T.border2};
+    padding: 9px 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: ${T.bg};
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .dropzone:hover, .dropzone.active { border-color: ${T.accent}; }
+
+  .dropzone-text { font-size: 13px; color: ${T.textDim}; }
+  .dropzone-file { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: ${T.accent}; }
+
+  .run-btn {
+    width: 100%;
+    margin-top: 16px;
+    padding: 11px;
+    background: ${T.accent};
+    color: #fff;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: opacity 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .run-btn:hover:not(:disabled) { opacity: 0.88; }
+  .run-btn:disabled { opacity: 0.35; cursor: default; }
+
+  .error-box {
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: ${T.referralBg};
+    border: 1px solid ${T.referralBdr};
+    color: #f87171;
+    font-size: 13px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  /* Results */
+  .overall-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    background: ${T.surface};
+    border: 1px solid ${T.border};
+    margin-bottom: 20px;
+  }
+
+  .overall-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: ${T.textMid};
+  }
+
+  .overall-module {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 16px;
+    font-weight: 600;
+    color: ${T.text};
+    margin-top: 2px;
+  }
+
+  .grade-badge {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 6px 18px;
+    border: 1px solid;
+  }
+
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: ${T.border};
+    border: 1px solid ${T.border};
+    margin-bottom: 20px;
+  }
+
+  .stat-cell { background: ${T.surface}; padding: 20px; text-align: center; }
+
+  .stat-value {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: ${T.textDim};
+  }
+
+  .download-bar { display: flex; gap: 8px; padding: 16px 20px; }
+
+  .dl-btn {
+    flex: 1;
+    padding: 8px;
+    background: transparent;
+    border: 1px solid ${T.border2};
+    color: ${T.textMid};
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .dl-btn:hover { border-color: ${T.accent}; color: ${T.accent}; }
+
+  .section-header {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: ${T.textDim};
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid ${T.border};
+  }
+
+  /* KSB rows */
+  .ksb-row { border: 1px solid ${T.border}; margin-bottom: 4px; }
+  .ksb-row:hover { border-color: ${T.border2}; }
+
+  .ksb-header {
+    padding: 12px 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: ${T.surface};
+    user-select: none;
+  }
+
+  .ksb-code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: ${T.textMid};
+    min-width: 60px;
+  }
+
+  .ksb-title { font-size: 13px; color: ${T.text}; flex: 1; }
+
+  .ksb-chevron { font-size: 10px; color: ${T.textDim}; transition: transform 0.15s; }
+
+  .ksb-body {
+    padding: 16px;
+    border-top: 1px solid ${T.border};
+    background: ${T.bg};
+  }
+
+  .ksb-rationale { font-size: 13px; color: ${T.textMid}; line-height: 1.7; margin-bottom: 12px; }
+
+  .criteria-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+
+  .criteria-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border: 1px solid;
+    letter-spacing: 0.04em;
+  }
+
+  .sub-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+    margin-top: 12px;
+  }
+
+  .bullet { font-size: 13px; color: ${T.textMid}; padding: 3px 0 3px 16px; position: relative; line-height: 1.6; }
+  .bullet::before { content: '—'; position: absolute; left: 0; color: ${T.textDim}; font-family: 'IBM Plex Mono', monospace; }
+
+  .evidence-item {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: ${T.textMid};
+    background: ${T.surface};
+    border: 1px solid ${T.border};
+    padding: 6px 10px;
+    margin-bottom: 4px;
+    line-height: 1.5;
+  }
+
+  /* Spinner */
+  .spinner {
+    width: 13px; height: 13px;
+    border: 2px solid rgba(255,255,255,0.2);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media print {
+    .upload-card, .download-bar, .signout-btn, .header-right { display: none !important; }
+    body { background: white !important; color: black !important; }
+    * { box-shadow: none !important; }
+  }
+`;
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function downloadJSON(results) {
   const blob = new Blob([JSON.stringify(results, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ksb_assessment_${results.module}_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `ksb_${results.module}_${new Date().toISOString().slice(0,10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
 function downloadCSV(results) {
-  const rows = [
-    ["KSB Code", "KSB Title", "Grade", "Confidence", "Pass Met", "Merit Met", "Rationale", "Strengths", "Improvements"]
-  ];
+  const rows = [["KSB Code","KSB Title","Grade","Confidence","Pass Met","Merit Met","Rationale","Strengths","Improvements"]];
   for (const r of results.results) {
-    rows.push([
-      r.ksb_code,
-      r.ksb_title,
-      r.grade,
-      r.confidence,
-      r.pass_criteria_met ? "Yes" : "No",
-      r.merit_criteria_met ? "Yes" : "No",
-      r.rationale,
-      (r.strengths || []).join(" | "),
-      (r.improvements || []).join(" | "),
-    ]);
+    rows.push([r.ksb_code, r.ksb_title, r.grade, r.confidence,
+      r.pass_criteria_met?"Yes":"No", r.merit_criteria_met?"Yes":"No",
+      r.rationale, (r.strengths||[]).join(" | "), (r.improvements||[]).join(" | ")]);
   }
-  rows.push([]);
-  rows.push(["Overall Recommendation", results.overall_recommendation]);
-  rows.push(["Merit", results.summary.merit]);
-  rows.push(["Pass", results.summary.pass]);
-  rows.push(["Referral", results.summary.referral]);
-
-  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
+  rows.push([],["Overall", results.overall_recommendation],
+    ["Merit", results.summary.merit],["Pass", results.summary.pass],["Referral", results.summary.referral]);
+  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type:"text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ksb_assessment_${results.module}_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `ksb_${results.module}_${new Date().toISOString().slice(0,10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-function downloadPDF() {
-  window.print();
+// ─── KSB Row ─────────────────────────────────────────────────────────────────
+
+function KSBRow({ result }) {
+  const [open, setOpen] = useState(false);
+  const g = GRADE[result.grade] || GRADE.REFERRAL;
+
+  return (
+    <div className="ksb-row">
+      <div className="ksb-header" onClick={() => setOpen(o => !o)}>
+        <span className="ksb-code">{result.ksb_code}</span>
+        <span className="ksb-title">{result.ksb_title}</span>
+        <span className="grade-badge" style={{ color:g.color, borderColor:g.border, background:g.bg }}>
+          {result.grade}
+        </span>
+        <span className="ksb-chevron" style={{ transform: open?"rotate(180deg)":"none" }}>▼</span>
+      </div>
+
+      {open && (
+        <div className="ksb-body">
+          <p className="ksb-rationale">{result.rationale}</p>
+
+          <div className="criteria-row">
+            <span className="criteria-tag" style={{
+              color: result.pass_criteria_met ? T.pass : T.referral,
+              borderColor: result.pass_criteria_met ? T.passBdr : T.referralBdr,
+              background: result.pass_criteria_met ? T.passBg : T.referralBg,
+            }}>PASS {result.pass_criteria_met ? "✓" : "✗"}</span>
+            <span className="criteria-tag" style={{
+              color: result.merit_criteria_met ? T.merit : T.referral,
+              borderColor: result.merit_criteria_met ? T.meritBdr : T.referralBdr,
+              background: result.merit_criteria_met ? T.meritBg : T.referralBg,
+            }}>MERIT {result.merit_criteria_met ? "✓" : "✗"}</span>
+            <span className="criteria-tag mono" style={{ color:T.textDim, borderColor:T.border, background:T.surface }}>
+              CONF: {result.confidence}
+            </span>
+          </div>
+
+          {result.strengths?.length > 0 && <>
+            <div className="sub-label" style={{ color:T.pass }}>Strengths</div>
+            {result.strengths.map((s,i) => <div key={i} className="bullet">{s}</div>)}
+          </>}
+
+          {result.improvements?.length > 0 && <>
+            <div className="sub-label" style={{ color:T.referral }}>Areas for Development</div>
+            {result.improvements.map((s,i) => <div key={i} className="bullet">{s}</div>)}
+          </>}
+
+          {result.evidence?.length > 0 && <>
+            <div className="sub-label" style={{ color:T.accent }}>Evidence</div>
+            {result.evidence.map((e,i) => <div key={i} className="evidence-item">"{e}"</div>)}
+          </>}
+        </div>
+      )}
+    </div>
+  );
 }
 
+// ─── Login Screen ─────────────────────────────────────────────────────────────
+
+function LoginScreen() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setError(""); setLoading(true);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch {
+      setError("Authentication failed. Check your credentials.");
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-wrap">
+      <div className="login-card">
+        <div style={{ marginBottom:32 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:20 }}>
+            <div className="header-logo" />
+            <span className="mono" style={{ fontSize:12, letterSpacing:"0.08em", color:T.textMid }}>
+              KSB // MARKER
+            </span>
+          </div>
+          <div style={{ fontSize:20, fontWeight:600, color:T.text, marginBottom:4 }}>Sign In</div>
+          <div style={{ fontSize:13, color:T.textDim }}>Authorised personnel only</div>
+        </div>
+
+        {error && <div className="login-error">{error}</div>}
+
+        <div style={{ marginBottom:14 }}>
+          <label className="login-label">Email</label>
+          <input className="login-input" type="email" value={email}
+            onChange={e => setEmail(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && handleLogin(e)}
+            placeholder="name@organisation.ac.uk" />
+        </div>
+
+        <div style={{ marginBottom:24 }}>
+          <label className="login-label">Password</label>
+          <input className="login-input" type="password" value={password}
+            onChange={e => setPassword(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && handleLogin(e)}
+            placeholder="••••••••" />
+        </div>
+
+        <button className="login-btn" onClick={handleLogin} disabled={loading || !email || !password}>
+          {loading ? <><span className="spinner" /> Authenticating...</> : "Sign In"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [module, setModule] = useState("DSP");
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -150,179 +643,143 @@ export default function App() {
   const [error, setError] = useState("");
   const fileRef = useRef();
 
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, u => { setUser(u); setAuthLoading(false); });
+    return unsub;
+  }, []);
+
   async function handleAssess() {
     if (!file) return;
-    setLoading(true);
-    setError("");
-    setResults(null);
-    setProgress("Uploading and extracting document...");
-
+    setLoading(true); setError(""); setResults(null);
+    setProgress("Extracting document...");
     const form = new FormData();
     form.append("file", file);
     form.append("module", module);
-
     try {
-      setProgress("Grading KSBs with Gemini — this may take 1-2 minutes...");
-      const res = await fetch(`${API_URL}/assess`, { method: "POST", body: form });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Assessment failed");
-      }
-      const data = await res.json();
-      setResults(data);
+      setProgress("Grading with Gemini — this may take 1–2 minutes...");
+      const res = await fetch(`${API_URL}/assess`, { method:"POST", body:form });
+      if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Assessment failed"); }
+      setResults(await res.json());
     } catch (e) {
       setError(e.message);
     } finally {
-      setLoading(false);
-      setProgress("");
+      setLoading(false); setProgress("");
     }
   }
 
-  const overallColor = results ? (GRADE_COLORS[results.overall_recommendation]?.bg || "#6b7280") : "#6b7280";
+  if (authLoading) return (
+    <>
+      <style>{css}</style>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", height:"100vh", background:T.bg }}>
+        <div className="spinner" style={{ width:20, height:20 }} />
+      </div>
+    </>
+  );
+
+  if (!user) return <><style>{css}</style><LoginScreen /></>;
+
+  const g = results ? (GRADE[results.overall_recommendation] || GRADE.REFERRAL) : null;
 
   return (
-    <div style={{ minHeight: "100vh", background: "#f9fafb", fontFamily: "sans-serif" }}>
-      <style>{`
-        @media print {
-          .upload-card { display: none !important; }
-          .download-bar { display: none !important; }
-          body { background: white !important; }
-          * { box-shadow: none !important; }
-        }
-      `}</style>
+    <>
+      <style>{css}</style>
 
-      {/* Header */}
-      <div style={{ background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", padding: "32px 24px", textAlign: "center" }}>
-        <h1 style={{ margin: 0, fontSize: 32, fontWeight: 700, color: "#fff" }}>KSB Coursework Marker</h1>
-        <p style={{ margin: "8px 0 0", color: "rgba(255,255,255,0.8)", fontSize: 16 }}>Evidence-Led Coursework Assessment powered by Gemini AI</p>
-      </div>
+      <header className="header">
+        <div className="header-left">
+          <div className="header-logo" />
+          <span className="header-title">KSB MARKER</span>
+          <div className="header-divider" />
+          <span className="header-tag">COURSEWORK ASSESSMENT SYSTEM</span>
+        </div>
+        <div className="header-right">
+          <span className="header-email">{user.email}</span>
+          <button className="signout-btn" onClick={() => signOut(auth)}>Sign Out</button>
+        </div>
+      </header>
 
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "32px 16px" }}>
+      <main className="main">
 
-        {/* Upload Card */}
-        <div className="upload-card" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 16, padding: 24, marginBottom: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-          <h2 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 600 }}>Upload Report</h2>
-
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 14, fontWeight: 500, color: "#374151", display: "block", marginBottom: 6 }}>Module</label>
-            <select
-              value={module}
-              onChange={e => setModule(e.target.value)}
-              style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: 15, background: "#fff" }}
-            >
-              <option value="DSP">DSP — Data Science Principles (19 KSBs)</option>
-              <option value="MLCC">MLCC — Machine Learning Cloud Computing (11 KSBs)</option>
-              <option value="AIDI">AIDI — AI & Digital Innovation (19 KSBs)</option>
-            </select>
+        {/* Upload */}
+        <div className="panel upload-card">
+          <div className="panel-header">
+            <span className="panel-label">New Assessment</span>
           </div>
-
-          <div
-            onClick={() => fileRef.current.click()}
-            style={{
-              border: `2px dashed ${file ? "#667eea" : "#d1d5db"}`,
-              borderRadius: 12,
-              padding: "32px 16px",
-              textAlign: "center",
-              cursor: "pointer",
-              background: file ? "#f5f3ff" : "#fafafa",
-              transition: "all 0.2s",
-            }}
-          >
-            <div style={{ fontSize: 32, marginBottom: 8 }}>📄</div>
-            {file ? (
+          <div className="panel-body">
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
               <div>
-                <div style={{ fontWeight: 600, color: "#5b21b6" }}>{file.name}</div>
-                <div style={{ fontSize: 13, color: "#6b7280", marginTop: 4 }}>Click to change file</div>
+                <label className="field-label">Module</label>
+                <select className="select-input" value={module} onChange={e => setModule(e.target.value)}>
+                  <option value="DSP">DSP — Data Science Principles (19 KSBs)</option>
+                  <option value="MLCC">MLCC — Machine Learning &amp; Cloud Computing (11 KSBs)</option>
+                  <option value="AIDI">AIDI — AI &amp; Digital Innovation (19 KSBs)</option>
+                </select>
               </div>
-            ) : (
               <div>
-                <div style={{ fontWeight: 500, color: "#374151" }}>Click to upload PDF or DOCX</div>
-                <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 4 }}>Student report file</div>
+                <label className="field-label">Document</label>
+                <div className={`dropzone${file ? " active" : ""}`} onClick={() => fileRef.current.click()}>
+                  {file
+                    ? <span className="dropzone-file">{file.name}</span>
+                    : <span className="dropzone-text">Click to select PDF or DOCX</span>
+                  }
+                  <input ref={fileRef} type="file" accept=".pdf,.docx"
+                    onChange={e => setFile(e.target.files[0])} style={{ display:"none" }} />
+                </div>
               </div>
-            )}
-            <input ref={fileRef} type="file" accept=".pdf,.docx" onChange={e => setFile(e.target.files[0])} style={{ display: "none" }} />
-          </div>
-
-          {error && (
-            <div style={{ marginTop: 12, padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#991b1b", fontSize: 14 }}>
-              {error}
             </div>
-          )}
 
-          <button
-            onClick={handleAssess}
-            disabled={!file || loading}
-            style={{
-              width: "100%",
-              marginTop: 16,
-              padding: "14px",
-              background: !file || loading ? "#c4b5fd" : "linear-gradient(135deg, #667eea, #764ba2)",
-              color: "#fff",
-              border: "none",
-              borderRadius: 10,
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: !file || loading ? "default" : "pointer",
-            }}
-          >
-            {loading ? `⏳ ${progress || "Assessing..."}` : "Run Assessment"}
-          </button>
+            {error && <div className="error-box">{error}</div>}
+
+            <button className="run-btn" onClick={handleAssess} disabled={!file || loading}>
+              {loading
+                ? <><span className="spinner" />{progress || "Processing..."}</>
+                : "Run Assessment"
+              }
+            </button>
+          </div>
         </div>
 
         {/* Results */}
-        {results && (
-          <div>
-            {/* Summary */}
-            <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 16, padding: 24, marginBottom: 20, boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{results.module_name}</h2>
-                  <div style={{ fontSize: 14, color: "#6b7280", marginTop: 4 }}>Assessment complete</div>
-                </div>
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: 13, color: "#6b7280", marginBottom: 4 }}>Overall Recommendation</div>
-                  <span style={{ background: overallColor, color: "#fff", padding: "6px 20px", borderRadius: 24, fontSize: 18, fontWeight: 700 }}>
-                    {results.overall_recommendation}
-                  </span>
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: 12 }}>
-                <StatCard label="Total KSBs" value={results.summary.total} color="#374151" />
-                <StatCard label="Merit" value={results.summary.merit} color="#3b82f6" />
-                <StatCard label="Pass" value={results.summary.pass} color="#10b981" />
-                <StatCard label="Referral" value={results.summary.referral} color="#ef4444" />
-              </div>
-
-              {/* Download buttons */}
-              <div className="download-bar" style={{ display: "flex", gap: 10, marginTop: 16 }}>
-                <button
-                  onClick={() => downloadCSV(results)}
-                  style={{ flex: 1, padding: "10px", background: "#fff", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer", color: "#374151" }}
-                >
-                  ⬇ Download CSV
-                </button>
-                <button
-                  onClick={() => downloadJSON(results)}
-                  style={{ flex: 1, padding: "10px", background: "#fff", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer", color: "#374151" }}
-                >
-                  ⬇ Download JSON
-                </button>
-                <button
-                  onClick={downloadPDF}
-                  style={{ flex: 1, padding: "10px", background: "#fff", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer", color: "#374151" }}
-                >
-                  ⬇ Download PDF
-                </button>
-              </div>
+        {results && (<>
+          <div className="overall-row">
+            <div>
+              <div className="overall-label">Assessment Complete</div>
+              <div className="overall-module">{results.module_name}</div>
             </div>
-
-            {/* KSB Cards */}
-            <h3 style={{ fontWeight: 700, fontSize: 16, marginBottom: 12, color: "#111" }}>KSB Breakdown</h3>
-            {results.results.map(r => <KSBCard key={r.ksb_code} result={r} />)}
+            <div style={{ textAlign:"right" }}>
+              <div className="overall-label" style={{ marginBottom:6 }}>Overall Recommendation</div>
+              <span className="grade-badge" style={{ color:g.color, borderColor:g.border, background:g.bg, fontSize:16, padding:"8px 24px" }}>
+                {results.overall_recommendation}
+              </span>
+            </div>
           </div>
-        )}
-      </div>
-    </div>
+
+          <div className="stats-row">
+            {[
+              { label:"Total KSBs", value:results.summary.total,    color:T.text },
+              { label:"Merit",      value:results.summary.merit,     color:T.merit },
+              { label:"Pass",       value:results.summary.pass,      color:T.pass },
+              { label:"Referral",   value:results.summary.referral,  color:T.referral },
+            ].map(s => (
+              <div key={s.label} className="stat-cell">
+                <div className="stat-value" style={{ color:s.color }}>{s.value}</div>
+                <div className="stat-label">{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="panel" style={{ marginBottom:20 }}>
+            <div className="download-bar">
+              <button className="dl-btn" onClick={() => downloadCSV(results)}>↓ Export CSV</button>
+              <button className="dl-btn" onClick={() => downloadJSON(results)}>↓ Export JSON</button>
+              <button className="dl-btn" onClick={() => window.print()}>↓ Print / PDF</button>
+            </div>
+          </div>
+
+          <div className="section-header">KSB Breakdown — {results.results.length} items</div>
+          {results.results.map(r => <KSBRow key={r.ksb_code} result={r} />)}
+        </>)}
+
+      </main>
+    </>
   );
 }
