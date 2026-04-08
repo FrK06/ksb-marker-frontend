@@ -25,6 +25,9 @@ const T = {
   referral:    "#ef4444",
   referralBg:  "#2d0d0d",
   referralBdr: "#4a1515",
+  gold:        "#f59e0b",
+  goldBg:      "#1c1506",
+  goldBdr:     "#3d2e0a",
 };
 
 const GRADE = {
@@ -32,6 +35,14 @@ const GRADE = {
   PASS:     { color: T.pass,     bg: T.passBg,     border: T.passBdr },
   REFERRAL: { color: T.referral, bg: T.referralBg, border: T.referralBdr },
 };
+
+const FEEDBACK_TYPES = [
+  { value: "tag_feedback",    label: "TAG Feedback Report" },
+  { value: "formal_letter",   label: "Formal Feedback Letter" },
+  { value: "developmental",   label: "Developmental Summary" },
+  { value: "action_plan",     label: "Learner Action Plan" },
+  { value: "brief_summary",   label: "Brief Assessment Summary" },
+];
 
 const css = `
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
@@ -52,7 +63,7 @@ const css = `
   ::-webkit-scrollbar-track { background: ${T.bg}; }
   ::-webkit-scrollbar-thumb { background: ${T.border2}; border-radius: 2px; }
 
-  input, select, button { font-family: 'IBM Plex Sans', sans-serif; }
+  input, select, button, textarea { font-family: 'IBM Plex Sans', sans-serif; }
 
   .mono { font-family: 'IBM Plex Mono', monospace; }
 
@@ -211,6 +222,9 @@ const css = `
   .panel-header {
     padding: 14px 20px;
     border-bottom: 1px solid ${T.border};
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .panel-label {
@@ -253,6 +267,20 @@ const css = `
 
   .select-input:focus { border-color: ${T.accent}; }
 
+  .text-input {
+    width: 100%;
+    padding: 9px 12px;
+    background: ${T.bg};
+    border: 1px solid ${T.border2};
+    color: ${T.text};
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .text-input:focus { border-color: ${T.accent}; }
+  .text-input::placeholder { color: ${T.textDim}; }
+
   .dropzone {
     border: 1px dashed ${T.border2};
     padding: 9px 12px;
@@ -265,7 +293,6 @@ const css = `
   }
 
   .dropzone:hover, .dropzone.active { border-color: ${T.accent}; }
-
   .dropzone-text { font-size: 13px; color: ${T.textDim}; }
   .dropzone-file { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: ${T.accent}; }
 
@@ -418,7 +445,6 @@ const css = `
   }
 
   .ksb-title { font-size: 13px; color: ${T.text}; flex: 1; }
-
   .ksb-chevron { font-size: 10px; color: ${T.textDim}; transition: transform 0.15s; }
 
   .ksb-body {
@@ -463,6 +489,76 @@ const css = `
     line-height: 1.5;
   }
 
+  /* Feedback panel */
+  .feedback-panel {
+    background: ${T.surface};
+    border: 1px solid ${T.goldBdr};
+    margin-bottom: 20px;
+    position: relative;
+  }
+
+  .feedback-panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: ${T.gold};
+  }
+
+  .feedback-textarea {
+    width: 100%;
+    background: ${T.bg};
+    border: 1px solid ${T.border2};
+    color: ${T.text};
+    font-size: 13px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    line-height: 1.8;
+    padding: 14px;
+    resize: vertical;
+    outline: none;
+    min-height: 280px;
+    transition: border-color 0.15s;
+  }
+
+  .feedback-textarea:focus { border-color: ${T.gold}; }
+
+  .generate-btn {
+    padding: 9px 20px;
+    background: ${T.gold};
+    color: #000;
+    border: none;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: opacity 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .generate-btn:hover:not(:disabled) { opacity: 0.85; }
+  .generate-btn:disabled { opacity: 0.4; cursor: default; }
+
+  .copy-btn {
+    padding: 9px 20px;
+    background: transparent;
+    border: 1px solid ${T.goldBdr};
+    color: ${T.gold};
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .copy-btn:hover { background: ${T.goldBg}; }
+  .copy-btn.copied { border-color: ${T.pass}; color: ${T.pass}; }
+
   /* Spinner */
   .spinner {
     width: 13px; height: 13px;
@@ -474,10 +570,20 @@ const css = `
     flex-shrink: 0;
   }
 
+  .spinner-dark {
+    width: 13px; height: 13px;
+    border: 2px solid rgba(0,0,0,0.2);
+    border-top-color: #000;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media print {
-    .upload-card, .download-bar, .signout-btn, .header-right { display: none !important; }
+    .upload-card, .download-bar, .signout-btn, .header-right, .feedback-panel { display: none !important; }
     body { background: white !important; color: black !important; }
     * { box-shadow: none !important; }
   }
@@ -571,6 +677,111 @@ function KSBRow({ result }) {
   );
 }
 
+// ─── Feedback Panel ───────────────────────────────────────────────────────────
+
+function FeedbackPanel({ results }) {
+  const [feedbackType, setFeedbackType] = useState("tag_feedback");
+  const [learnerName, setLearnerName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const handleGenerate = async () => {
+    setLoading(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch(`${API_URL}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          results,
+          feedback_type: feedbackType,
+          learner_name: learnerName.trim() || "the learner",
+        }),
+      });
+      if (!res.ok) {
+        const e = await res.json();
+        throw new Error(e.detail || "Feedback generation failed");
+      }
+      const data = await res.json();
+      setFeedback(data.feedback);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(feedback);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="feedback-panel">
+      <div className="panel-header">
+        <span className="panel-label" style={{ color: T.gold }}>✦ Learner Feedback Generator</span>
+        <span style={{ fontSize: 11, color: T.textDim, fontFamily: "'IBM Plex Mono', monospace" }}>
+          Built with Love by Dario Di Nuzzo
+        </span>
+      </div>
+      <div className="panel-body">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+          <div>
+            <label className="field-label">Feedback Type</label>
+            <select className="select-input" value={feedbackType} onChange={e => setFeedbackType(e.target.value)}>
+              {FEEDBACK_TYPES.map(t => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="field-label">Learner Name <span style={{ color: T.textDim, fontWeight: 400, textTransform: "none", letterSpacing: 0 }}>(optional)</span></label>
+            <input
+              className="text-input"
+              type="text"
+              placeholder="e.g. Jane Smith"
+              value={learnerName}
+              onChange={e => setLearnerName(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <button className="generate-btn" onClick={handleGenerate} disabled={loading}>
+          {loading ? <><span className="spinner-dark" /> Generating...</> : "✦ Generate Feedback"}
+        </button>
+
+        {error && <div className="error-box" style={{ marginTop: 12 }}>{error}</div>}
+
+        {feedback && (
+          <div style={{ marginTop: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <span style={{ fontSize: 11, color: T.textDim, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                Generated Feedback
+              </span>
+              <button className={`copy-btn${copied ? " copied" : ""}`} onClick={handleCopy}>
+                {copied ? "✓ Copied!" : "Copy to Clipboard"}
+              </button>
+            </div>
+            <textarea
+              className="feedback-textarea"
+              value={feedback}
+              onChange={e => setFeedback(e.target.value)}
+              spellCheck={false}
+            />
+            <div style={{ fontSize: 11, color: T.textDim, marginTop: 6 }}>
+              You can edit the text above before copying.
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Login Screen ─────────────────────────────────────────────────────────────
 
 function LoginScreen() {
@@ -656,7 +867,7 @@ export default function App() {
     form.append("file", file);
     form.append("module", module);
     try {
-      setProgress("Grading with Gemini — this may take 1–2 minutes...");
+      setProgress("Grading this may take 2–3 minutes...");
       const res = await fetch(`${API_URL}/assess`, { method:"POST", body:form });
       if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Assessment failed"); }
       setResults(await res.json());
@@ -740,6 +951,8 @@ export default function App() {
 
         {/* Results */}
         {results && (<>
+
+          {/* Overall */}
           <div className="overall-row">
             <div>
               <div className="overall-label">Assessment Complete</div>
@@ -753,6 +966,10 @@ export default function App() {
             </div>
           </div>
 
+          {/* Feedback Generator — top of results */}
+          <FeedbackPanel results={results} />
+
+          {/* Stats */}
           <div className="stats-row">
             {[
               { label:"Total KSBs", value:results.summary.total,    color:T.text },
@@ -767,6 +984,7 @@ export default function App() {
             ))}
           </div>
 
+          {/* Downloads */}
           <div className="panel" style={{ marginBottom:20 }}>
             <div className="download-bar">
               <button className="dl-btn" onClick={() => downloadCSV(results)}>↓ Export CSV</button>
@@ -775,10 +993,11 @@ export default function App() {
             </div>
           </div>
 
+          {/* KSB breakdown */}
           <div className="section-header">KSB Breakdown — {results.results.length} items</div>
           {results.results.map(r => <KSBRow key={r.ksb_code} result={r} />)}
-        </>)}
 
+        </>)}
       </main>
     </>
   );
