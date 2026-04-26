@@ -36,6 +36,17 @@ const GRADE = {
   REFERRAL: { color: T.referral, bg: T.referralBg, border: T.referralBdr },
 };
 
+// Maps overall_evaluation rating values → colour set
+const RATING_COLORS = {
+  STRONG:   { color: T.pass,     bg: T.passBg,     border: T.passBdr },
+  ADEQUATE: { color: T.accent,   bg: T.meritBg,    border: T.meritBdr },
+  MIXED:    { color: T.gold,     bg: T.goldBg,     border: T.goldBdr },
+  WEAK:     { color: T.referral, bg: T.referralBg, border: T.referralBdr },
+  HIGH:     { color: T.pass,     bg: T.passBg,     border: T.passBdr },
+  MEDIUM:   { color: T.gold,     bg: T.goldBg,     border: T.goldBdr },
+  LOW:      { color: T.referral, bg: T.referralBg, border: T.referralBdr },
+};
+
 const FEEDBACK_TYPES = [
   { value: "tag_feedback",    label: "TAG Feedback Report" },
   { value: "formal_letter",   label: "Formal Feedback Letter" },
@@ -489,6 +500,61 @@ const css = `
     line-height: 1.5;
   }
 
+  /* Overall Evaluation */
+  .eval-ratings-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .eval-rating-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .eval-rating-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: ${T.textDim};
+  }
+
+  .eval-rating-badge {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 8px 14px;
+    border: 1px solid;
+    text-align: center;
+  }
+
+  .eval-prose {
+    font-size: 13px;
+    color: ${T.text};
+    line-height: 1.7;
+    margin-bottom: 16px;
+  }
+
+  .eval-prose-mid {
+    font-size: 13px;
+    color: ${T.textMid};
+    line-height: 1.7;
+    margin-bottom: 16px;
+  }
+
+  .eval-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    padding-top: 12px;
+    border-top: 1px solid ${T.border};
+  }
+
   /* Feedback panel */
   .feedback-panel {
     background: ${T.surface};
@@ -586,8 +652,11 @@ const css = `
     .upload-card, .download-bar, .signout-btn, .header-right, .feedback-panel { display: none !important; }
     body { background: white !important; color: black !important; }
     * { box-shadow: none !important; }
+    .eval-grid { grid-template-columns: 1fr 1fr; }
   }
 `;
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -604,12 +673,32 @@ function downloadJSON(results) {
 function downloadCSV(results) {
   const rows = [["KSB Code","KSB Title","Grade","Confidence","Pass Met","Merit Met","Rationale","Strengths","Improvements"]];
   for (const r of results.results) {
-    rows.push([r.ksb_code, r.ksb_title, r.grade, r.confidence,
-      r.pass_criteria_met?"Yes":"No", r.merit_criteria_met?"Yes":"No",
-      r.rationale, (r.strengths||[]).join(" | "), (r.improvements||[]).join(" | ")]);
+    if (r.evaluation_status === "failed") {
+      rows.push([r.ksb_code, r.ksb_title, "FAILED", "—", "No", "No",
+        `Evaluation failed: ${r.evaluation_error || "unknown error"}`, "", ""]);
+    } else {
+      rows.push([r.ksb_code, r.ksb_title, r.grade, r.confidence,
+        r.pass_criteria_met?"Yes":"No", r.merit_criteria_met?"Yes":"No",
+        r.rationale, (r.strengths||[]).join(" | "), (r.improvements||[]).join(" | ")]);
+    }
   }
   rows.push([],["Overall", results.overall_recommendation],
-    ["Merit", results.summary.merit],["Pass", results.summary.pass],["Referral", results.summary.referral]);
+    ["Merit", results.summary.merit],["Pass", results.summary.pass],
+    ["Referral", results.summary.referral],
+    ["Failed", results.summary.failed || 0]);
+
+  if (results.overall_evaluation) {
+    const e = results.overall_evaluation;
+    rows.push([]);
+    rows.push(["Overall Summary", e.overall_summary || ""]);
+    rows.push(["Overall Rationale", e.overall_rationale || ""]);
+    rows.push(["Coherence Rating", e.coherence_rating || ""]);
+    rows.push(["Evidence Quality Rating", e.evidence_quality_rating || ""]);
+    rows.push(["Confidence in Recommendation", e.confidence_in_recommendation || ""]);
+    rows.push(["Report Strengths", (e.report_strengths || []).join(" | ")]);
+    rows.push(["Priority Improvements", (e.priority_improvements || []).join(" | ")]);
+  }
+
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type:"text/csv" });
   const url = URL.createObjectURL(blob);
@@ -620,11 +709,98 @@ function downloadCSV(results) {
   URL.revokeObjectURL(url);
 }
 
+// ─── Overall Evaluation Panel ─────────────────────────────────────────────────
+
+function RatingCell({ label, value }) {
+  const colours = RATING_COLORS[value] || { color: T.textMid, bg: T.surface, border: T.border };
+  return (
+    <div className="eval-rating-cell">
+      <span className="eval-rating-label">{label}</span>
+      <span
+        className="eval-rating-badge"
+        style={{ color: colours.color, borderColor: colours.border, background: colours.bg }}
+      >
+        {value || "—"}
+      </span>
+    </div>
+  );
+}
+
+function OverallEvaluation({ evaluation }) {
+  if (!evaluation) return null;
+
+  const hasStrengths = evaluation.report_strengths?.length > 0;
+  const hasImprovements = evaluation.priority_improvements?.length > 0;
+
+  return (
+    <div className="panel">
+      <div className="panel-header">
+        <span className="panel-label">Overall Evaluation</span>
+      </div>
+      <div className="panel-body">
+
+        {/* Three rating badges */}
+        <div className="eval-ratings-row">
+          <RatingCell label="Coherence"        value={evaluation.coherence_rating} />
+          <RatingCell label="Evidence Quality" value={evaluation.evidence_quality_rating} />
+          <RatingCell label="Confidence"       value={evaluation.confidence_in_recommendation} />
+        </div>
+
+        {/* Summary */}
+        {evaluation.overall_summary && (
+          <>
+            <div className="sub-label" style={{ color: T.textMid, marginTop: 0 }}>Summary</div>
+            <p className="eval-prose">{evaluation.overall_summary}</p>
+          </>
+        )}
+
+        {/* Rationale */}
+        {evaluation.overall_rationale && (
+          <>
+            <div className="sub-label" style={{ color: T.textMid, marginTop: 0 }}>Rationale</div>
+            <p className="eval-prose-mid">{evaluation.overall_rationale}</p>
+          </>
+        )}
+
+        {/* Strengths + Priority Improvements */}
+        {(hasStrengths || hasImprovements) && (
+          <div className="eval-grid">
+            {hasStrengths && (
+              <div>
+                <div className="sub-label" style={{ color: T.pass, marginTop: 0 }}>Report Strengths</div>
+                {evaluation.report_strengths.map((s, i) => (
+                  <div key={i} className="bullet">{s}</div>
+                ))}
+              </div>
+            )}
+            {hasImprovements && (
+              <div>
+                <div className="sub-label" style={{ color: T.referral, marginTop: 0 }}>Priority Improvements</div>
+                {evaluation.priority_improvements.map((s, i) => (
+                  <div key={i} className="bullet">{s}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── KSB Row ─────────────────────────────────────────────────────────────────
 
 function KSBRow({ result }) {
   const [open, setOpen] = useState(false);
-  const g = GRADE[result.grade] || GRADE.REFERRAL;
+  const status = result.evaluation_status || "completed";
+  const isFailed = status === "failed";
+
+  // Failed KSBs render with a distinct gold/warning style, not red REFERRAL
+  const g = isFailed
+    ? { color: T.gold, bg: T.goldBg, border: T.goldBdr }
+    : (GRADE[result.grade] || GRADE.REFERRAL);
+
+  const badgeText = isFailed ? "EVAL FAILED" : result.grade;
 
   return (
     <div className="ksb-row">
@@ -632,45 +808,64 @@ function KSBRow({ result }) {
         <span className="ksb-code">{result.ksb_code}</span>
         <span className="ksb-title">{result.ksb_title}</span>
         <span className="grade-badge" style={{ color:g.color, borderColor:g.border, background:g.bg }}>
-          {result.grade}
+          {badgeText}
         </span>
         <span className="ksb-chevron" style={{ transform: open?"rotate(180deg)":"none" }}>▼</span>
       </div>
 
       {open && (
         <div className="ksb-body">
-          <p className="ksb-rationale">{result.rationale}</p>
+          {isFailed ? (
+            <>
+              <p className="ksb-rationale" style={{ color: T.gold }}>
+                This KSB could not be evaluated. The grading model did not return a valid response.
+                Please re-run the assessment to retry this KSB.
+              </p>
+              {result.evaluation_error && (
+                <>
+                  <div className="sub-label" style={{ color: T.textDim }}>Error Detail</div>
+                  <div className="evidence-item" style={{ color: T.textMid }}>
+                    {result.evaluation_error}
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="ksb-rationale">{result.rationale}</p>
 
-          <div className="criteria-row">
-            <span className="criteria-tag" style={{
-              color: result.pass_criteria_met ? T.pass : T.referral,
-              borderColor: result.pass_criteria_met ? T.passBdr : T.referralBdr,
-              background: result.pass_criteria_met ? T.passBg : T.referralBg,
-            }}>PASS {result.pass_criteria_met ? "✓" : "✗"}</span>
-            <span className="criteria-tag" style={{
-              color: result.merit_criteria_met ? T.merit : T.referral,
-              borderColor: result.merit_criteria_met ? T.meritBdr : T.referralBdr,
-              background: result.merit_criteria_met ? T.meritBg : T.referralBg,
-            }}>MERIT {result.merit_criteria_met ? "✓" : "✗"}</span>
-            <span className="criteria-tag mono" style={{ color:T.textDim, borderColor:T.border, background:T.surface }}>
-              CONF: {result.confidence}
-            </span>
-          </div>
+              <div className="criteria-row">
+                <span className="criteria-tag" style={{
+                  color: result.pass_criteria_met ? T.pass : T.referral,
+                  borderColor: result.pass_criteria_met ? T.passBdr : T.referralBdr,
+                  background: result.pass_criteria_met ? T.passBg : T.referralBg,
+                }}>PASS {result.pass_criteria_met ? "✓" : "✗"}</span>
+                <span className="criteria-tag" style={{
+                  color: result.merit_criteria_met ? T.merit : T.referral,
+                  borderColor: result.merit_criteria_met ? T.meritBdr : T.referralBdr,
+                  background: result.merit_criteria_met ? T.meritBg : T.referralBg,
+                }}>MERIT {result.merit_criteria_met ? "✓" : "✗"}</span>
+                <span className="criteria-tag mono" style={{ color:T.textDim, borderColor:T.border, background:T.surface }}>
+                  CONF: {result.confidence}
+                </span>
+              </div>
 
-          {result.strengths?.length > 0 && <>
-            <div className="sub-label" style={{ color:T.pass }}>Strengths</div>
-            {result.strengths.map((s,i) => <div key={i} className="bullet">{s}</div>)}
-          </>}
+              {result.strengths?.length > 0 && <>
+                <div className="sub-label" style={{ color:T.pass }}>Strengths</div>
+                {result.strengths.map((s,i) => <div key={i} className="bullet">{s}</div>)}
+              </>}
 
-          {result.improvements?.length > 0 && <>
-            <div className="sub-label" style={{ color:T.referral }}>Areas for Development</div>
-            {result.improvements.map((s,i) => <div key={i} className="bullet">{s}</div>)}
-          </>}
+              {result.improvements?.length > 0 && <>
+                <div className="sub-label" style={{ color:T.referral }}>Areas for Development</div>
+                {result.improvements.map((s,i) => <div key={i} className="bullet">{s}</div>)}
+              </>}
 
-          {result.evidence?.length > 0 && <>
-            <div className="sub-label" style={{ color:T.accent }}>Evidence</div>
-            {result.evidence.map((e,i) => <div key={i} className="evidence-item">"{e}"</div>)}
-          </>}
+              {result.evidence?.length > 0 && <>
+                <div className="sub-label" style={{ color:T.accent }}>Evidence</div>
+                {result.evidence.map((e,i) => <div key={i} className="evidence-item">"{e}"</div>)}
+              </>}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -952,7 +1147,7 @@ export default function App() {
         {/* Results */}
         {results && (<>
 
-          {/* Overall */}
+          {/* Overall verdict */}
           <div className="overall-row">
             <div>
               <div className="overall-label">Assessment Complete</div>
@@ -966,16 +1161,19 @@ export default function App() {
             </div>
           </div>
 
-          {/* Feedback Generator — top of results */}
-          <FeedbackPanel results={results} />
-
-          {/* Stats */}
-          <div className="stats-row">
+{/* 1. Stats */}
+          <div className="stats-row" style={{
+            gridTemplateColumns: results.summary.failed > 0 ? "repeat(5, 1fr)" : "repeat(4, 1fr)"
+          }}>
             {[
               { label:"Total KSBs", value:results.summary.total,    color:T.text },
               { label:"Merit",      value:results.summary.merit,     color:T.merit },
               { label:"Pass",       value:results.summary.pass,      color:T.pass },
               { label:"Referral",   value:results.summary.referral,  color:T.referral },
+              ...(results.summary.failed > 0
+                ? [{ label:"Failed", value:results.summary.failed, color:T.gold }]
+                : []
+              ),
             ].map(s => (
               <div key={s.label} className="stat-cell">
                 <div className="stat-value" style={{ color:s.color }}>{s.value}</div>
@@ -984,7 +1182,13 @@ export default function App() {
             ))}
           </div>
 
-          {/* Downloads */}
+          {/* 2. Holistic Overall Evaluation */}
+          <OverallEvaluation evaluation={results.overall_evaluation} />
+
+          {/* 3. Feedback Generator */}
+          <FeedbackPanel results={results} />
+
+          {/* 4. Downloads */}
           <div className="panel" style={{ marginBottom:20 }}>
             <div className="download-bar">
               <button className="dl-btn" onClick={() => downloadCSV(results)}>↓ Export CSV</button>
