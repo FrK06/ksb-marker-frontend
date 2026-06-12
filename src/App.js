@@ -2,7 +2,14 @@ import { useState, useRef, useEffect } from "react";
 import { auth } from "./firebase";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 
-const API_URL = "https://kb-chatbot-api-937599122816.europe-west2.run.app";
+// ─── API Routing ─────────────────────────────────────────────────────────────
+// Two backend services: L7 (DSP/MLCC/AIDI) and L5 Data Engineer (1.5–7.3).
+// The selected module determines which service handles the request.
+const L7_API_URL = "https://kb-chatbot-api-937599122816.europe-west2.run.app";
+const L5_API_URL = "https://kb-chatbot-api-l5-937599122816.europe-west2.run.app";
+
+const L5_MODULES = ["1.5", "2.3", "3.3", "4.3", "5.3", "6.3", "7.3"];
+const apiUrlFor = (moduleCode) => (L5_MODULES.includes(moduleCode) ? L5_API_URL : L7_API_URL);
 
 // ─── Design Tokens ───────────────────────────────────────────────────────────
 const T = {
@@ -658,8 +665,6 @@ const css = `
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function downloadJSON(results) {
   const blob = new Blob([JSON.stringify(results, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -887,7 +892,7 @@ function FeedbackPanel({ results }) {
     setError("");
     setFeedback("");
     try {
-      const res = await fetch(`${API_URL}/feedback`, {
+      const res = await fetch(`${apiUrlFor(results.module)}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1063,7 +1068,7 @@ export default function App() {
     form.append("module", module);
     try {
       setProgress("Grading this may take 2–3 minutes...");
-      const res = await fetch(`${API_URL}/assess`, { method:"POST", body:form });
+      const res = await fetch(`${apiUrlFor(module)}/assess`, { method:"POST", body:form });
       if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Assessment failed"); }
       setResults(await res.json());
     } catch (e) {
@@ -1115,9 +1120,20 @@ export default function App() {
               <div>
                 <label className="field-label">Module</label>
                 <select className="select-input" value={module} onChange={e => setModule(e.target.value)}>
-                  <option value="DSP">DSP — Data Science Principles (19 KSBs)</option>
-                  <option value="MLCC">MLCC — Machine Learning &amp; Cloud Computing (11 KSBs)</option>
-                  <option value="AIDI">AIDI — AI &amp; Digital Innovation (19 KSBs)</option>
+                  <optgroup label="L7 AI Data Specialist">
+                    <option value="DSP">DSP — Data Science Principles (19 KSBs)</option>
+                    <option value="MLCC">MLCC — Machine Learning &amp; Cloud Computing (11 KSBs)</option>
+                    <option value="AIDI">AIDI — AI &amp; Digital Innovation (19 KSBs)</option>
+                  </optgroup>
+                  <optgroup label="L5 Data Engineer">
+                    <option value="1.5">1.5 — Fundamentals of Data Engineering (7 KSBs)</option>
+                    <option value="2.3">2.3 — Data Storage and Management (6 KSBs)</option>
+                    <option value="3.3">3.3 — Data Processing, Transformation, and ETL (6 KSBs)</option>
+                    <option value="4.3">4.3 — Planning a Data Engineering Product (9 KSBs)</option>
+                    <option value="5.3">5.3 — Data Engineering Product Development (9 KSBs)</option>
+                    <option value="6.3">6.3 — Data Operations (17 KSBs)</option>
+                    <option value="7.3">7.3 — Emerging Technologies and Personal Development (7 KSBs)</option>
+                  </optgroup>
                 </select>
               </div>
               <div>
