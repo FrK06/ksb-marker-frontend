@@ -1,15 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { auth } from "./firebase";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
-
-// ─── API Routing ─────────────────────────────────────────────────────────────
-// Two backend services: L7 (DSP/MLCC/AIDI) and L5 Data Engineer (1.5–7.3).
-// The selected module determines which service handles the request.
-const L7_API_URL = "https://kb-chatbot-api-937599122816.europe-west2.run.app";
-const L5_API_URL = "https://kb-chatbot-api-l5-937599122816.europe-west2.run.app";
-
-const L5_MODULES = ["1.5", "2.3", "3.3", "4.3", "5.3", "6.3", "7.3"];
-const apiUrlFor = (moduleCode) => (L5_MODULES.includes(moduleCode) ? L5_API_URL : L7_API_URL);
+import { L5_MODULES, apiUrlFor, authFetch } from "./api";
 
 // ─── Modules (drives the module dropdown; values unchanged) ──────────────────
 const MODULE_GROUPS = [
@@ -867,7 +859,7 @@ function FeedbackPanel({ results }) {
     setError("");
     setFeedback("");
     try {
-      const res = await fetch(`${apiUrlFor(results.module)}/feedback`, {
+      const res = await authFetch(`${apiUrlFor(results.module)}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1097,7 +1089,7 @@ export default function App() {
     form.append("module", module);
     try {
       setProgress("Assessing…");
-      const res = await fetch(`${apiUrlFor(module)}/assess`, { method:"POST", body:form });
+      const res = await authFetch(`${apiUrlFor(module)}/assess`, { method:"POST", body:form });
       if (!res.ok) { const e = await res.json(); throw new Error(e.detail || "Assessment failed"); }
       setResults(await res.json());
       setResultMeta({ fileName: file.name, at: new Date(), source: "live" });
